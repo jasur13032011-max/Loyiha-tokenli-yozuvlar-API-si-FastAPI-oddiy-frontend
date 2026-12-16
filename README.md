@@ -704,3 +704,609 @@ python -m http.server 5500 --directory frontend
 pytest -v
 
 ```
+Fikr-mulohazalar asosida **frontend**ni yanada qulayroq va to'liqroq qildik, **testlar**ni kengaytirdik (4 tadan 5 taga oshirdik) hamda autentifikatsiya va Git commit tartibini aniq ko'rsatdik.
+
+---
+
+### 1. Takomillashtirilgan Frontend (`frontend/index.html`)
+
+Endi foydalanuvchi sahifaning o'zida **ro'yxatdan o'tishi** (`POST /register`), **kirishi** (`POST /token`), joriy foydalanuvchi va admin holatini ko'rishi, **barcha vazifalarni ko'rish** (`GET /admin/tasks`, agar admin bo'lsa) hamda vazifa **qo'shish/o'chirish** ishlarini bajarishi mumkin. Token `localStorage`da saqlanadi.
+
+```html
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vazifalar — Login va Ro'yxat</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, Arial, sans-serif;
+      max-width: 720px;
+      margin: 36px auto;
+      padding: 0 16px;
+      color: #1f2937;
+      background: #f9fafb;
+    }
+    .card {
+      background: #ffffff;
+      border: 1px solid #e5e7eb;
+      border-radius: 10px;
+      padding: 18px;
+      margin-bottom: 18px;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    }
+    .row {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .row > * {
+      flex: 1 1 220px;
+    }
+    label {
+      display: block;
+      font-size: 0.9rem;
+      font-weight: 600;
+      margin-top: 8px;
+    }
+    input[type="text"],
+    input[type="password"] {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 9px 11px;
+      margin-top: 4px;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+    }
+    button {
+      padding: 9px 14px;
+      margin-top: 10px;
+      border: none;
+      border-radius: 6px;
+      background: #2563eb;
+      color: #ffffff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #1d4ed8;
+    }
+    button.secondary {
+      background: #4b5563;
+    }
+    button.secondary:hover {
+      background: #374151;
+    }
+    button.danger {
+      background: #dc2626;
+      margin-top: 0;
+      padding: 6px 10px;
+      font-size: 0.85rem;
+    }
+    button.danger:hover {
+      background: #b91c1c;
+    }
+    ul {
+      list-style: none;
+      padding: 0;
+      margin: 12px 0 0;
+    }
+    li.task-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 12px;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      margin-bottom: 8px;
+      background: #fafafa;
+    }
+    .meta {
+      font-size: 0.85rem;
+      color: #6b7280;
+    }
+    .msg-error {
+      color: #b91c1c;
+      font-weight: 600;
+    }
+    .msg-ok {
+      color: #15803d;
+      font-weight: 600;
+    }
+    .hidden {
+      display: none;
+    }
+    .toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+  </style>
+</head>
+<body>
+  <h1>Vazifalar boshqaruv paneli</h1>
+  <p id="status-msg"></p>
+
+  <!-- Kirish va Ro'yxatdan o'tish -->
+  <div id="auth-section" class="row">
+    <div class="card">
+      <h2>Kirish (Login)</h2>
+      <form id="login-form">
+        <label for="login-username">Foydalanuvchi nomi</label>
+        <input type="text" id="login-username" required />
+
+        <label for="login-password">Parol</label>
+        <input type="password" id="login-password" required />
+
+        <button type="submit">Kirish</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>Ro'yxatdan o'tish</h2>
+      <form id="register-form">
+        <label for="reg-username">Foydalanuvchi nomi (a-z, 0-9, _)</label>
+        <input type="text" id="reg-username" minlength="3" maxlength="50" required />
+
+        <label for="reg-password">Parol (kamida 6 belgi)</label>
+        <input type="password" id="reg-password" minlength="6" required />
+
+        <label style="display:flex; align-items:center; gap:8px; font-weight:400; margin-top:10px;">
+          <input type="checkbox" id="reg-is-admin" />
+          Admin sifatida yaratish
+        </label>
+
+        <button type="submit" class="secondary">Ro'yxatdan o'tish</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Tizimga kirgandan keyingi panel -->
+  <div id="app-section" class="card hidden">
+    <div class="toolbar">
+      <div>
+        <h2 style="margin:0;">Vazifalar</h2>
+        <div id="user-badge" class="meta"></div>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button id="refresh-btn" type="button" class="secondary">Yangilash</button>
+        <button id="logout-btn" type="button" class="danger" style="margin-top:10px; padding:9px 14px;">Chiqish</button>
+      </div>
+    </div>
+
+    <form id="task-form" style="margin-top:14px;">
+      <label for="task-title">Yangi vazifa sarlavhasi</label>
+      <input type="text" id="task-title" placeholder="Masalan: API hujjatini yakunlash" required />
+
+      <label for="task-desc">Izoh (ixtiyoriy)</label>
+      <input type="text" id="task-desc" placeholder="Qo'shimcha ma'lumot..." />
+
+      <button type="submit">Vazifa qo'shish</button>
+    </form>
+
+    <ul id="task-list"></ul>
+  </div>
+
+  <script>
+    const API_URL = "http://127.0.0.1:8000";
+    const TOKEN_KEY = "task_api_token";
+
+    const statusMsg = document.getElementById("status-msg");
+    const authSection = document.getElementById("auth-section");
+    const appSection = document.getElementById("app-section");
+    const userBadge = document.getElementById("user-badge");
+    const loginForm = document.getElementById("login-form");
+    const registerForm = document.getElementById("register-form");
+    const taskForm = document.getElementById("task-form");
+    const taskList = document.getElementById("task-list");
+    const refreshBtn = document.getElementById("refresh-btn");
+    const logoutBtn = document.getElementById("logout-btn");
+
+    function setStatus(text, isError = false) {
+      statusMsg.textContent = text;
+      statusMsg.className = text ? (isError ? "msg-error" : "msg-ok") : "";
+    }
+
+    function getToken() {
+      return localStorage.getItem(TOKEN_KEY);
+    }
+
+    function setToken(token) {
+      localStorage.setItem(TOKEN_KEY, token);
+    }
+
+    function clearToken() {
+      localStorage.removeItem(TOKEN_KEY);
+    }
+
+    function decodeJwtPayload(token) {
+      try {
+        const base64Url = token.split(".")[1];
+        const base64 = base64Url.replace(/-/g, "+").replace(/_/g, "/");
+        const jsonPayload = decodeURIComponent(
+          atob(base64)
+            .split("")
+            .map((c) => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2))
+            .join("")
+        );
+        return JSON.parse(jsonPayload);
+      } catch {
+        return null;
+      }
+    }
+
+    function updateView() {
+      const token = getToken();
+      const payload = token ? decodeJwtPayload(token) : null;
+      const loggedIn = Boolean(token && payload);
+
+      authSection.classList.toggle("hidden", loggedIn);
+      appSection.classList.toggle("hidden", !loggedIn);
+
+      if (loggedIn) {
+        const roleLabel = payload.is_admin ? "Admin (barcha vazifalar)" : "Oddiy foydalanuvchi";
+        userBadge.textContent = `Foydalanuvchi: ${payload.sub} • Rol: ${roleLabel}`;
+      } else {
+        userBadge.textContent = "";
+      }
+    }
+
+    async function authFetch(path, options = {}) {
+      const token = getToken();
+      const headers = {
+        ...(options.headers || {}),
+        Authorization: `Bearer ${token}`,
+      };
+      const res = await fetch(`${API_URL}${path}`, { ...options, headers });
+      if (res.status === 401) {
+        clearToken();
+        updateView();
+        throw new Error("Token muddati tugagan yoki yaroqsiz. Qayta kiring.");
+      }
+      return res;
+    }
+
+    function renderTasks(tasks, isAdminView = false) {
+      taskList.innerHTML = "";
+      if (!tasks.length) {
+        const empty = document.createElement("li");
+        empty.className = "meta";
+        empty.textContent = "Hozircha vazifalar yo'q.";
+        taskList.appendChild(empty);
+        return;
+      }
+
+      for (const task of tasks) {
+        const li = document.createElement("li");
+        li.className = "task-item";
+
+        const info = document.createElement("div");
+        const titleEl = document.createElement("strong");
+        titleEl.textContent = task.title;
+        info.appendChild(titleEl);
+
+        if (task.description) {
+          const descEl = document.createElement("div");
+          descEl.className = "meta";
+          descEl.textContent = task.description;
+          info.appendChild(descEl);
+        }
+
+        if (isAdminView) {
+          const ownerEl = document.createElement("div");
+          ownerEl.className = "meta";
+          ownerEl.textContent = `Egasi ID: ${task.owner_id} (Task #${task.id})`;
+          info.appendChild(ownerEl);
+        }
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "danger";
+        delBtn.textContent = "O'chirish";
+        delBtn.onclick = () => deleteTask(task.id);
+
+        li.appendChild(info);
+        li.appendChild(delBtn);
+        taskList.appendChild(li);
+      }
+    }
+
+    async function loadTasks() {
+      const token = getToken();
+      const payload = token ? decodeJwtPayload(token) : null;
+      const isAdmin = Boolean(payload && payload.is_admin);
+      const endpoint = isAdmin ? "/admin/tasks" : "/tasks";
+
+      const res = await authFetch(endpoint);
+      if (!res.ok) {
+        setStatus("Vazifalarni yuklashda xatolik yuz berdi.", true);
+        return;
+      }
+      const tasks = await res.json();
+      renderTasks(tasks, isAdmin);
+    }
+
+    async function deleteTask(taskId) {
+      try {
+        const res = await authFetch(`/tasks/${taskId}`, { method: "DELETE" });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          setStatus(err.detail || "Vazifani o'chirishda xatolik.", true);
+          return;
+        }
+        setStatus("Vazifa o'chirildi.");
+        await loadTasks();
+      } catch (err) {
+        setStatus(err.message, true);
+      }
+    }
+
+    loginForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      setStatus("");
+
+      const body = new URLSearchParams();
+      body.append("username", document.getElementById("login-username").value.trim());
+      body.append("password", document.getElementById("login-password").value);
+
+      const res = await fetch(`${API_URL}/token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body,
+      });
+
+      if (!res.ok) {
+        setStatus("Login yoki parol noto'g'ri.", true);
+        return;
+      }
+
+      const data = await res.json();
+      setToken(data.access_token);
+      loginForm.reset();
+      updateView();
+      setStatus("Tizimga muvaffaqiyatli kirdingiz.");
+      await loadTasks();
+    });
+
+    registerForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      setStatus("");
+
+      const payload = {
+        username: document.getElementById("reg-username").value.trim(),
+        password: document.getElementById("reg-password").value,
+        is_admin: document.getElementById("reg-is-admin").checked,
+      };
+
+      const res = await fetch(`${API_URL}/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setStatus(err.detail || "Ro'yxatdan o'tishda xatolik. Ma'lumotlarni tekshiring.", true);
+        return;
+      }
+
+      registerForm.reset();
+      setStatus("Ro'yxatdan o'tdingiz! Endi login qiling.");
+    });
+
+    taskForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      setStatus("");
+
+      const title = document.getElementById("task-title").value.trim();
+      const description = document.getElementById("task-desc").value.trim() || null;
+
+      try {
+        const res = await authFetch("/tasks", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title, description }),
+        });
+
+        if (!res.ok) {
+          setStatus("Vazifa qo'shilmadi. Sarlavha kamida 1 belgidan iborat bo'lsin.", true);
+          return;
+        }
+
+        taskForm.reset();
+        setStatus("Yangi vazifa qo'shildi.");
+        await loadTasks();
+      } catch (err) {
+        setStatus(err.message, true);
+      }
+    });
+
+    refreshBtn.addEventListener("click", () => {
+      loadTasks().catch((err) => setStatus(err.message, true));
+    });
+
+    logoutBtn.addEventListener("click", () => {
+      clearToken();
+      taskList.innerHTML = "";
+      updateView();
+      setStatus("Tizimdan chiqdingiz.");
+    });
+
+    updateView();
+    if (getToken()) {
+      loadTasks().catch((err) => setStatus(err.message, true));
+    }
+  </script>
+</body>
+</html>
+
+```
+
+---
+
+### 2. Kengaytirilgan `pytest` testlari (`tests/test_api.py`)
+
+Quyida **5 ta** mustaqil test keltirilgan: foydalanuvchi vazifalarining ajratilishi, begona vazifani o'chirishda `403`, admin endpoint himoyasi (`403` oddiy user uchun, `200` admin uchun), Pydantic `StringConstraints` tekshiruvi (`422`), hamda noto'g'ri/yo'q token bilan so'rovda `401`.
+
+```python
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.database import Base, get_db
+from app.main import app
+
+TEST_ENGINE = create_engine(
+    "sqlite://",
+    connect_args={"check_same_thread": False},
+    poolclass=StaticPool,
+)
+TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=TEST_ENGINE)
+
+
+@pytest.fixture(autouse=True)
+def setup_test_db():
+    Base.metadata.create_all(bind=TEST_ENGINE)
+
+    def override_get_db():
+        db = TestingSessionLocal()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    yield
+    app.dependency_overrides.clear()
+    Base.metadata.drop_all(bind=TEST_ENGINE)
+
+
+client = TestClient(app)
+
+
+def register_and_login(username: str, password: str, is_admin: bool = False) -> str:
+    reg_res = client.post(
+        "/register",
+        json={"username": username, "password": password, "is_admin": is_admin},
+    )
+    assert reg_res.status_code == 201
+
+    tok_res = client.post(
+        "/token",
+        data={"username": username, "password": password},
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    assert tok_res.status_code == 200
+    return tok_res.json()["access_token"]
+
+
+def test_register_login_create_and_list_own_tasks():
+    token_a = register_and_login("alice", "secret123", is_admin=False)
+    token_b = register_and_login("bob", "secret123", is_admin=False)
+
+    res_a = client.post(
+        "/tasks",
+        json={"title": "Hisobot tayyorlash", "description": "Haftalik hisobot"},
+        headers={"Authorization": f"Bearer {token_a}"},
+    )
+    assert res_a.status_code == 201
+
+    res_b = client.post(
+        "/tasks",
+        json={"title": "Xarid qilish"},
+        headers={"Authorization": f"Bearer {token_b}"},
+    )
+    assert res_b.status_code == 201
+
+    list_a = client.get("/tasks", headers={"Authorization": f"Bearer {token_a}"})
+    assert list_a.status_code == 200
+    tasks_a = list_a.json()
+    assert len(tasks_a) == 1
+    assert tasks_a[0]["title"] == "Hisobot tayyorlash"
+
+
+def test_cannot_delete_another_users_task_returns_403():
+    token_a = register_and_login("alice", "secret123", is_admin=False)
+    token_b = register_and_login("bob", "secret123", is_admin=False)
+
+    created = client.post(
+        "/tasks",
+        json={"title": "Alice vazifasi"},
+        headers={"Authorization": f"Bearer {token_a}"},
+    )
+    task_id = created.json()["id"]
+
+    del_res = client.delete(f"/tasks/{task_id}", headers={"Authorization": f"Bearer {token_b}"})
+    assert del_res.status_code == 403
+
+
+def test_admin_endpoint_access_and_restriction():
+    token_user = register_and_login("user1", "secret123", is_admin=False)
+    token_admin = register_and_login("admin1", "adminpass123", is_admin=True)
+
+    client.post(
+        "/tasks",
+        json={"title": "Foydalanuvchi vazifasi"},
+        headers={"Authorization": f"Bearer {token_user}"},
+    )
+
+    forbidden_res = client.get("/admin/tasks", headers={"Authorization": f"Bearer {token_user}"})
+    assert forbidden_res.status_code == 403
+
+    admin_res = client.get("/admin/tasks", headers={"Authorization": f"Bearer {token_admin}"})
+    assert admin_res.status_code == 200
+    assert len(admin_res.json()) == 1
+
+
+def test_validation_constraint_rejects_blank_title():
+    token_a = register_and_login("alice", "secret123", is_admin=False)
+    res = client.post(
+        "/tasks",
+        json={"title": "   "},
+        headers={"Authorization": f"Bearer {token_a}"},
+    )
+    assert res.status_code == 422
+
+
+def test_missing_or_invalid_token_returns_401():
+    no_token_res = client.get("/tasks")
+    assert no_token_res.status_code == 401
+
+    bad_token_res = client.get(
+        "/tasks",
+        headers={"Authorization": "Bearer invalid.jwt.token"},
+    )
+    assert bad_token_res.status_code == 401
+
+```
+
+---
+
+### 3. Testlarni ishga tushirish va Git commit tarixini tartiblash
+
+Testlarni batafsil natija bilan ishga tushirish uchun:
+
+```bash
+pytest -v
+
+```
+
+Agar Git repozitoriyada commitlar soni kam bo'lsa, o'zgarishlarni mantiqiy bosqichlarga bo'lib commit qilish tarixni aniqroq ko'rsatadi:
+
+```bash
+git add app/
+git commit -m "feat(api): add auth, RBAC, and task CRUD endpoints"
+
+git add frontend/index.html
+git commit -m "feat(frontend): add register, login, localStorage token, and task UI"
+
+git add tests/test_api.py
+git commit -m "test: expand pytest suite to cover auth, 403, admin, and validation"
+
+```
