@@ -1,0 +1,1 @@
+# Loyiha-tokenli-yozuvlar-API-si-FastAPI-oddiy-frontend
